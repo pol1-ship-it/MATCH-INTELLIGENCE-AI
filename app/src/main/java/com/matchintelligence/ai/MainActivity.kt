@@ -1,6 +1,7 @@
 package com.matchintelligence.ai
 
 import android.os.Bundle
+import kotlin.math.pow
 import java.net.URL
 import java.net.HttpURLConnection
 import org.json.JSONObject
@@ -104,21 +105,9 @@ fun MatchApp() {
                 when (selectedTab) {
                     0 -> HomeScreen()
                     1 -> MatchesScreen()
-                    2 -> PlaceholderScreen(
-                        "AI Analiz Merkezi",
-                        "Takım formu, gol modelleri ve olasılık hesaplamaları.",
-                        "Tahmin motoru geliştirme aşamasında."
-                    )
-                    3 -> PlaceholderScreen(
-                        "Kupon Laboratuvarı",
-                        "Kupon fotoğrafı, metin aktarımı ve risk analizi.",
-                        "OCR ve kupon eşleştirme sonraki aşamada."
-                    )
-                    else -> PlaceholderScreen(
-                        "Tahmin Geçmişi",
-                        "Tahminlerin sonuçlarını ve model performansını izle.",
-                        "Henüz kayıtlı tahmin bulunmuyor."
-                    )
+                    2 -> AnalysisScreen()
+                    3 -> CouponScreen()
+                    else -> HistoryScreen()
                 }
             }
         }
@@ -205,7 +194,7 @@ fun HomeScreen() {
                 Text("●", color = Accent, fontSize = 10.sp)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Analiz motoru hazırlanıyor",
+                    "Poisson istatistik motoru hazır · xG girişi gerekli",
                     color = Accent,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
@@ -228,18 +217,18 @@ fun HomeScreen() {
         )
         ModuleCard(
             "◈",
-            "İstatistiksel AI",
-            "Poisson, Dixon–Coles, Elo ve gol olasılıkları"
+            "İstatistiksel Model",
+            "Kullanıcı xG verisiyle Poisson gol olasılıkları"
         )
         ModuleCard(
             "▤",
             "Kupon Laboratuvarı",
-            "Kupon aktarımı, seçim analizi ve korelasyon"
+            "Manuel seçim girişi ve birleşik oran hesabı"
         )
         ModuleCard(
             "◷",
             "Tahmin Performansı",
-            "Geçmiş tahminler, Brier Score ve kalibrasyon"
+            "Kayıtlı tahminler ve kullanıcı sonuç girişi"
         )
 
         Column(
@@ -585,5 +574,241 @@ private fun MatchesScreen() {
             fontSize = 11.sp,
             lineHeight = 16.sp
         )
+    }
+}
+
+
+private fun poissonProbability(lambda: Double, goals: Int): Double {
+    var factorial = 1.0
+    for (n in 1..goals) factorial *= n.toDouble()
+    return kotlin.math.exp(-lambda) * lambda.pow(goals.toDouble()) / factorial
+}
+
+private data class ModelResult(val home: Double, val draw: Double, val away: Double, val over25: Double, val btts: Double)
+
+private fun runPoisson(homeXg: Double, awayXg: Double): ModelResult {
+    val h = (0..15).map { poissonProbability(homeXg, it) }
+    val a = (0..15).map { poissonProbability(awayXg, it) }
+    var home = 0.0; var draw = 0.0; var away = 0.0; var over = 0.0; var btts = 0.0
+    for (i in 0..15) for (j in 0..15) {
+        val p = h[i] * a[j]
+        if (i > j) home += p else if (i == j) draw += p else away += p
+        if (i + j >= 3) over += p
+        if (i > 0 && j > 0) btts += p
+    }
+    return ModelResult(home, draw, away, over, btts)
+}
+
+private fun percent(v: Double) = String.format(java.util.Locale.US, "%.1f%%", v * 100.0)
+
+private data class SavedPrediction(
+    val id: Long,
+    val homeName: String,
+    val awayName: String,
+    val home: Double,
+    val draw: Double,
+    val away: Double,
+    val over25: Double,
+    val btts: Double,
+    val actual: String?
+)
+
+private const val HISTORY_PREFS = "match_intelligence_history"
+private const val HISTORY_KEY = "predictions"
+
+private fun readPredictionHistory(context: Context): List<SavedPrediction> {
+    val raw = context.getSharedPreferences(HISTORY_PREFS, Context.MODE_PRIVATE)
+        .getString(HISTORY_KEY, "[]") ?: "[]"
+    return try {
+        val array = org.json.JSONArray(raw)
+        buildList {
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
+                add(SavedPrediction(
+                    id = item.optLong("id"),
+                    homeName = item.optString("homeName"),
+                    awayName = item.optString("awayName"),
+                    home = item.optDouble("home"),
+                    draw = item.optDouble("draw"),
+                    away = item.optDouble("away"),
+                    over25 = item.optDouble("over25"),
+                    btts = item.optDouble("btts"),
+                    actual = item.optString("actual").takeIf { it.isNotBlank() }
+                ))
+            }
+        }.sortedByDescending { it.id }
+    } catch (_: Exception) { emptyList() }
+}
+
+private fun writePredictionHistory(context: Context, records: List<SavedPrediction>) {
+    val array = org.json.JSONArray()
+    records.take(200).forEach { record ->
+        array.put(org.json.JSONObject().apply {
+            put("id", record.id)
+            put("homeName", record.homeName)
+            put("awayName", record.awayName)
+            put("home", record.home)
+            put("draw", record.draw)
+            put("away", record.away)
+            put("over25", record.over25)
+            put("btts", record.btts)
+            put("actual", record.actual ?: "")
+        })
+    }
+    context.getSharedPreferences(HISTORY_PREFS, Context.MODE_PRIVATE)
+        .edit().putString(HISTORY_KEY, array.toString()).apply()
+}
+
+private fun savePrediction(context: Context, homeName: String, awayName: String, model: ModelResult) {
+    val current = readPredictionHistory(context)
+    val record = SavedPrediction(
+        id = System.currentTimeMillis(), homeName = homeName, awayName = awayName,
+        home = model.home, draw = model.draw, away = model.away,
+        over25 = model.over25, btts = model.btts, actual = null
+    )
+    writePredictionHistory(context, listOf(record) + current)
+}
+
+private fun setPredictionOutcome(context: Context, id: Long, outcome: String): List<SavedPrediction> {
+    val updated = readPredictionHistory(context).map {
+        if (it.id == id) it.copy(actual = outcome) else it
+    }
+    writePredictionHistory(context, updated)
+    return updated
+}
+
+private fun confidenceLabel(probability: Double): String = when {
+    probability >= 0.60 -> "YÜKSEK GÜVEN"
+    probability >= 0.50 -> "ORTA GÜVEN"
+    else -> "DÜŞÜK GÜVEN"
+}
+
+@Composable
+private fun AnalysisScreen() {
+    val context = LocalContext.current
+    var homeName by remember { mutableStateOf("Ev sahibi") }
+    var awayName by remember { mutableStateOf("Deplasman") }
+    var homeXg by remember { mutableStateOf("1.50") }
+    var awayXg by remember { mutableStateOf("1.10") }
+    var result by remember { mutableStateOf<ModelResult?>(null) }
+    var error by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("İSTATİSTİKSEL ANALİZ", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text("Poisson gol modeli", color = White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("Beklenen gol (xG) değerlerini girerek yaklaşık olasılıkları hesapla. xG değerleri kullanıcı girdisidir; gerçek takım verisi değildir.", color = Muted, fontSize = 13.sp)
+        OutlinedTextField(homeName, { homeName = it }, Modifier.fillMaxWidth(), label = { Text("Ev sahibi") }, singleLine = true)
+        OutlinedTextField(awayName, { awayName = it }, Modifier.fillMaxWidth(), label = { Text("Deplasman") }, singleLine = true)
+        OutlinedTextField(homeXg, { homeXg = it }, Modifier.fillMaxWidth(), label = { Text("Ev sahibi xG (0–5)") }, singleLine = true)
+        OutlinedTextField(awayXg, { awayXg = it }, Modifier.fillMaxWidth(), label = { Text("Deplasman xG (0–5)") }, singleLine = true)
+        Button(onClick = {
+            val h = homeXg.replace(',', '.').toDoubleOrNull(); val a = awayXg.replace(',', '.').toDoubleOrNull()
+            if (h == null || a == null || h !in 0.0..5.0 || a !in 0.0..5.0 || homeName.isBlank() || awayName.isBlank()) {
+                error = "Takım adları boş olamaz; xG değerleri 0 ile 5 arasında olmalı."; result = null
+            } else {
+                error = ""
+                val calculated = runPoisson(h, a)
+                result = calculated
+                savePrediction(context, homeName.trim(), awayName.trim(), calculated)
+            }
+        }, modifier = Modifier.fillMaxWidth()) { Text("OLASILIKLARI HESAPLA VE KAYDET") }
+        if (error.isNotBlank()) Text(error, color = Color(0xFFFF8A80))
+        result?.let { m ->
+            val top = maxOf(m.home, m.draw, m.away)
+            val pick = when (top) { m.home -> "1 • ${homeName}"; m.draw -> "X • Beraberlik"; else -> "2 • ${awayName}" }
+            Column(Modifier.fillMaxWidth().background(SurfaceDark, RoundedCornerShape(16.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("$homeName – $awayName", color = White, fontWeight = FontWeight.Bold)
+                Text("En yüksek 1X2 olasılığı: $pick", color = Accent, fontWeight = FontWeight.Bold)
+                Text("${confidenceLabel(top)} · ${percent(top)}", color = Muted, fontSize = 11.sp)
+                Divider(color = SurfaceLight)
+                ResultLine("1 • Ev sahibi", percent(m.home)); ResultLine("X • Beraberlik", percent(m.draw)); ResultLine("2 • Deplasman", percent(m.away))
+                Divider(color = SurfaceLight)
+                ResultLine("2.5 Üst", percent(m.over25)); ResultLine("Karşılıklı gol", percent(m.btts))
+                Text("Matematiksel gerekçe: olasılıklar girilen iki xG değeriyle bağımsız Poisson skor dağılımından hesaplandı.", color = Muted, fontSize = 11.sp)
+            }
+        }
+        Text("Güven etiketi yalnızca en yüksek 1X2 olasılığına göre sınıflandırmadır; doğruluk garantisi değildir. Beş ayrı AI modeli veya canlı takım verisi bu sürümde bağlı değildir.", color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun ResultLine(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = Muted, fontSize = 13.sp); Text(value, color = Accent, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun CouponScreen() {
+    var raw by remember { mutableStateOf("Ev sahibi kazanır | 1.80\n2.5 Üst | 1.65") }
+    val picks = remember(raw) { raw.lines().mapNotNull { line ->
+        val parts = line.split('|'); val odd = parts.lastOrNull()?.trim()?.replace(',', '.')?.toDoubleOrNull()
+        if (parts.size < 2 || odd == null || odd <= 1.0 || odd > 1000.0) null else (parts.dropLast(1).joinToString("|").trim() to odd)
+    } }
+    val combined = picks.fold(1.0) { acc, pick -> acc * pick.second }
+    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("KUPON LABORATUVARI", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text("Oran hesaplayıcı", color = White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("Her satıra Seçim açıklaması | Ondalık oran biçiminde giriş yap.", color = Muted, fontSize = 13.sp)
+        OutlinedTextField(raw, { raw = it }, Modifier.fillMaxWidth().heightIn(min = 150.dp), label = { Text("Kupon seçimleri") })
+        Column(Modifier.fillMaxWidth().background(SurfaceDark, RoundedCornerShape(16.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("${picks.size} GEÇERLİ SEÇİM", color = Accent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            picks.forEachIndexed { i, pick -> ResultLine("${i + 1}. ${pick.first}", String.format(java.util.Locale.US, "%.2f", pick.second)) }
+            Divider(color = SurfaceLight)
+            ResultLine("Birleşik oran", if (picks.isEmpty()) "—" else String.format(java.util.Locale.US, "%.2f", combined))
+            ResultLine("Oranın ima ettiği ham olasılık", if (picks.isEmpty()) "—" else percent(1.0 / combined))
+        }
+        Text("Bu yalnızca oran matematiğidir; gerçek kazanma olasılığı, marj ve seçim korelasyonu hesaplanmaz. Görsel OCR ve Nesine kupon aktarımı henüz yoktur.", color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun HistoryScreen() {
+    val context = LocalContext.current
+    var records by remember { mutableStateOf(readPredictionHistory(context)) }
+    val settled = records.filter { it.actual != null }
+    val correct = settled.count { record ->
+        val predicted = when (maxOf(record.home, record.draw, record.away)) {
+            record.home -> "1"; record.draw -> "X"; else -> "2"
+        }
+        predicted == record.actual
+    }
+    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("TAHMİN PERFORMANSI", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text("Geçmiş ve doğrulama", color = White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f).background(SurfaceDark, RoundedCornerShape(14.dp)).padding(13.dp)) {
+                Text("KAYIT", color = Muted, fontSize = 10.sp); Text("${records.size}", color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            }
+            Column(Modifier.weight(1f).background(SurfaceDark, RoundedCornerShape(14.dp)).padding(13.dp)) {
+                Text("SONUÇLANAN", color = Muted, fontSize = 10.sp); Text("${settled.size}", color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            }
+            Column(Modifier.weight(1f).background(SurfaceDark, RoundedCornerShape(14.dp)).padding(13.dp)) {
+                Text("İSABET", color = Muted, fontSize = 10.sp); Text(if (settled.isEmpty()) "—" else percent(correct.toDouble() / settled.size), color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Text("Maç sonucu kesinleştiğinde gerçek 1X2 sonucunu seçerek tahmini doğrula. İsabet oranı yalnızca sonuç girilmiş kayıtlar üzerinden hesaplanır.", color = Muted, fontSize = 12.sp)
+        if (records.isEmpty()) {
+            Text("Henüz kayıt yok. Analiz sekmesinde olasılık hesapladığında tahmin burada saklanır.", color = White, fontSize = 14.sp)
+        }
+        records.forEach { record ->
+            Column(Modifier.fillMaxWidth().background(SurfaceDark, RoundedCornerShape(15.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${record.homeName} – ${record.awayName}", color = White, fontWeight = FontWeight.Bold)
+                ResultLine("1 / X / 2", "${percent(record.home)} · ${percent(record.draw)} · ${percent(record.away)}")
+                ResultLine("2.5 Üst / KG", "${percent(record.over25)} / ${percent(record.btts)}")
+                if (record.actual == null) {
+                    Text("Gerçek sonuç girilmedi", color = Muted, fontSize = 11.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("1", "X", "2").forEach { outcome ->
+                            OutlinedButton(onClick = { records = setPredictionOutcome(context, record.id, outcome) }, modifier = Modifier.weight(1f)) { Text(outcome) }
+                        }
+                    }
+                } else {
+                    val predicted = when (maxOf(record.home, record.draw, record.away)) { record.home -> "1"; record.draw -> "X"; else -> "2" }
+                    val hit = predicted == record.actual
+                    Text("Gerçek sonuç: ${record.actual} · Tahmin: $predicted · ${if (hit) "İSABET" else "İSABET DEĞİL"}", color = if (hit) Accent else Color(0xFFFF8A80), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        Text("Not: Bu kayıtlar cihazda yerel olarak saklanır. Sonuçları kullanıcı girer; otomatik sonuç doğrulama ve Brier Score henüz eklenmedi.", color = Muted, fontSize = 11.sp)
     }
 }

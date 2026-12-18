@@ -1,38 +1,18 @@
 # MATCH INTELLIGENCE AI
 
-Ücretsiz, Türkçe ve açık kaynaklı futbol analiz Android uygulaması.
+Türkçe Android futbol fikstürü, Poisson olasılık hesaplayıcısı ve yerel tahmin takip uygulaması.
 
-## Özellik hedefleri
-- Çok kaynaklı futbol verisi
-- Ligler, fikstür ve takım geçmişi
-- Veri mevcutsa son 50 maç form analizi
-- Poisson ve Dixon-Coles gol modelleri
-- Elo takım derecelendirmesi
-- Desteklenen bahis piyasalarında olasılık analizi
-- Kupon fotoğrafı ve metin aktarımı
-- Kupon risk ve korelasyon analizi
-- Tahmin geçmişi ve Brier Score
-- Türkçe Android arayüzü
-- Otomatik bahis oynama yok
-
-## Teknoloji
-- Kotlin
-- Jetpack Compose
-- Material 3
-- Room / SQLite (sonraki aşama)
-- Tesseract4Android (OCR aşaması)
-- GitHub Actions
-
-## Veri ilkeleri
-- Ücretli API zorunluluğu yoktur.
-- Kaynak, zaman ve veri kapsamı gösterilir.
-- Eksik veri uydurulmaz.
-- Üçüncü taraf veri lisansları ayrıca geçerlidir.
+## Sürüm 0.3.0
+- Maç Merkezi: football-data.org v4 API anahtarıyla planlanmış maçları listeleme.
+- Analiz: kullanıcının girdiği xG değerleriyle bağımsız Poisson üzerinden 1X2, 2.5 Üst ve KG Var olasılıkları.
+- Güven etiketi: en yüksek 1X2 olasılığına göre yüksek (>=60%), orta (50-59%), düşük (<50%). Bu bir doğruluk garantisi değildir.
+- Tahmin geçmişi: analizler cihazda saklanır; kullanıcı maç bittikten sonra gerçek 1X2 sonucunu girerek isabeti ölçebilir. Son 200 kayıt tutulur.
+- Kupon Laboratuvarı: manuel seçim/oran girişi ve birleşik oran hesabı.
 
 ## Derleme
-GitHub Actions, main dalına gönderilen değişikliklerde
-debug APK üretir. APK, Actions çalışma kaydındaki
-Artifacts bölümünden indirilebilir.
+GitHub Actions `assembleDebug` çalıştırır ve `MATCH-INTELLIGENCE-AI-debug` artifact'ini üretir.
 
-## Lisans
-MIT. Harici veri kaynaklarının kendi lisansları geçerlidir.
+## Bilinen sınırlar
+Bu uygulama ScoreGPT'nin ürünü değildir ve arayüz/kod kopyası değildir. ScoreGPT'nin resmi mağaza açıklaması ve destek sayfasında belirtilen beş AI modeli, model uzlaşması, canlı skorlar, AI maç özetleri, sakatlık/hava/taktik bağlamı ve herkese açık model performans panosu bu projede henüz bulunmaz. Bu sürüm bunları varmış gibi göstermez. Şu an yalnızca tek bir Poisson matematik modeli vardır; xG kullanıcı tarafından girilir. Canlı oranlar, OCR, Nesine aktarımı, korner/kart/oyuncu piyasaları, otomatik sonuç çekme, Brier Score ve model kalibrasyonu henüz yoktur.
+
+football-data.org anahtarı SharedPreferences içinde şifrelenmeden saklanır. API anahtarını paylaşmayın. Veri kaynağı/plan kapsamı değişebilir. Otomatik bahis oynama yoktur.

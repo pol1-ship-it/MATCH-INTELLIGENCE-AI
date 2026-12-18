@@ -1,0 +1,14 @@
+MATCH INTELLIGENCE AI — 0.3.0
+
+Bu paket gönderilen kaynak kodu üzerine geliştirilmiştir.
+
+Eklenenler:
+- ScoreGPT araştırmasından esinlenen güven seviyeleri (yalnızca olasılık eşiği sınıflaması).
+- Analizlerin cihazda kalıcı kaydı.
+- Gerçek maç sonucu kullanıcı tarafından girilerek 1X2 isabet takibi.
+- Toplam kayıt, sonuçlanan tahmin ve isabet yüzdesi özeti.
+- Sürüm 0.3.0 / versionCode 3.
+
+Bu paket ScoreGPT'nin beş AI modelini veya canlı bağlamsal araştırmasını taklit etmez. Beş gerçek AI modeli, canlı skorlar, sakatlık/hava/taktik verileri, otomatik sonuç doğrulama, Brier Score, OCR, canlı oranlar ve geniş bahis piyasaları henüz uygulanmamıştır.
+
+Derleme bu çalışma ortamında Android SDK/Gradle ile çalıştırılıp doğrulanmadı. GitHub Actions derlemesi ve telefonda kurulum testi gereklidir.
