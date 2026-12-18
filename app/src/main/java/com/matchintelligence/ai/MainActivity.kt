@@ -1,6 +1,15 @@
 package com.matchintelligence.ai
 
 import android.os.Bundle
+import java.net.URL
+import java.net.HttpURLConnection
+import org.json.JSONObject
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.platform.LocalContext
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -94,11 +103,7 @@ fun MatchApp() {
             ) {
                 when (selectedTab) {
                     0 -> HomeScreen()
-                    1 -> PlaceholderScreen(
-                        "Maç Merkezi",
-                        "Futbol ligleri ve fikstürler burada toplanacak.",
-                        "Henüz veri kaynağı bağlanmadı."
-                    )
+                    1 -> MatchesScreen()
                     2 -> PlaceholderScreen(
                         "AI Analiz Merkezi",
                         "Takım formu, gol modelleri ve olasılık hesaplamaları.",
@@ -331,5 +336,254 @@ fun PlaceholderScreen(
             Text("MODÜL DURUMU", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Text(status, color = White, fontSize = 14.sp)
         }
+    }
+}
+
+
+private data class MatchFixture(
+    val home: String,
+    val away: String,
+    val date: String,
+    val status: String
+)
+
+private suspend fun loadFixtures(token: String, competition: String): List<MatchFixture> =
+    withContext(Dispatchers.IO) {
+        val code = competition.trim().uppercase()
+        require(code.matches(Regex("[A-Z0-9]{2,5}"))) {
+            "Lig kodu geçersiz. Örnek: PL, PD, BL1, SA."
+        }
+
+        val url = URL(
+            "https://api.football-data.org/v4/competitions/$code/matches?status=SCHEDULED"
+        )
+        val connection = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15000
+            readTimeout = 20000
+            setRequestProperty("X-Auth-Token", token.trim())
+            setRequestProperty("Accept", "application/json")
+        }
+
+        try {
+            val responseCode = connection.responseCode
+            val stream = if (responseCode in 200..299) {
+                connection.inputStream
+            } else {
+                connection.errorStream
+            }
+
+            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+
+            if (responseCode !in 200..299) {
+                val detail = try {
+                    JSONObject(body).optString("message", body)
+                } catch (_: Exception) {
+                    body
+                }
+                throw IllegalStateException(
+                    when (responseCode) {
+                        401, 403 -> "API anahtarı geçersiz veya bu lige erişim izni yok. ($responseCode)"
+                        429 -> "Ücretsiz API istek sınırına ulaşıldı. Biraz sonra tekrar dene."
+                        else -> "Veri sağlayıcı hatası: HTTP $responseCode $detail"
+                    }
+                )
+            }
+
+            val array = JSONObject(body).optJSONArray("matches")
+                ?: throw IllegalStateException("API yanıtında maç listesi bulunamadı.")
+
+            buildList {
+                for (i in 0 until array.length()) {
+                    val item = array.getJSONObject(i)
+                    val home = item.optJSONObject("homeTeam")?.optString("name").orEmpty()
+                    val away = item.optJSONObject("awayTeam")?.optString("name").orEmpty()
+                    val date = item.optString("utcDate", "")
+                    val status = item.optString("status", "SCHEDULED")
+
+                    if (home.isNotBlank() && away.isNotBlank()) {
+                        add(
+                            MatchFixture(
+                                home = home,
+                                away = away,
+                                date = date.replace("T", " ").take(16) + " UTC",
+                                status = status
+                            )
+                        )
+                    }
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+@Composable
+private fun MatchesScreen() {
+    val context = LocalContext.current
+    val preferences = remember {
+        context.getSharedPreferences("match_intelligence", Context.MODE_PRIVATE)
+    }
+    val scope = rememberCoroutineScope()
+
+    var token by remember {
+        mutableStateOf(preferences.getString("football_data_token", "") ?: "")
+    }
+    var competition by remember { mutableStateOf("PL") }
+    var fixtures by remember { mutableStateOf<List<MatchFixture>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var loaded by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(
+            "MAÇ MERKEZİ",
+            color = Accent,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.5.sp
+        )
+        Text(
+            "Gerçek fikstür verileri",
+            color = White,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            "Veriler football-data.org üzerinden alınır. Bu ilk sürüm yaklaşan maçları listeler.",
+            color = Muted,
+            fontSize = 13.sp,
+            lineHeight = 19.sp
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(SurfaceDark, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("VERİ KAYNAĞI AYARLARI", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+
+            OutlinedTextField(
+                value = token,
+                onValueChange = { token = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("football-data.org API anahtarı") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation()
+            )
+
+            OutlinedTextField(
+                value = competition,
+                onValueChange = { competition = it.uppercase() },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Lig kodu (ör. PL, PD, BL1, SA)") },
+                singleLine = true
+            )
+
+            Button(
+                onClick = {
+                    if (token.isBlank()) {
+                        error = "Önce API anahtarını gir."
+                    } else {
+                        preferences.edit()
+                            .putString("football_data_token", token.trim())
+                            .apply()
+
+                        loading = true
+                        error = ""
+                        loaded = false
+                        scope.launch {
+                            try {
+                                fixtures = loadFixtures(token, competition)
+                                loaded = true
+                            } catch (e: Exception) {
+                                error = e.message ?: "Bilinmeyen bağlantı hatası."
+                            } finally {
+                                loading = false
+                            }
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !loading
+            ) {
+                Text(if (loading) "MAÇLAR ALINIYOR..." else "FİKSTÜRÜ GETİR")
+            }
+
+            Text(
+                "API anahtarını football-data.org sitesinden alabilirsin. Anahtar cihazındaki uygulama verilerinde saklanır.",
+                color = Muted,
+                fontSize = 11.sp,
+                lineHeight = 16.sp
+            )
+        }
+
+        if (loading) {
+            CircularProgressIndicator(color = Accent)
+        }
+
+        if (error.isNotBlank()) {
+            Text(
+                error,
+                color = Color(0xFFFF8A80),
+                fontSize = 13.sp
+            )
+        }
+
+        if (loaded && fixtures.isEmpty() && error.isBlank()) {
+            Text(
+                "Bu lig için şu anda listelenecek yaklaşan maç bulunamadı.",
+                color = Muted,
+                fontSize = 13.sp
+            )
+        }
+
+        if (fixtures.isNotEmpty()) {
+            Text(
+                "${fixtures.size} MAÇ BULUNDU",
+                color = Accent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+            fixtures.forEach { match ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SurfaceDark, RoundedCornerShape(14.dp))
+                        .padding(15.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Text(match.date, color = Muted, fontSize = 11.sp)
+                    Text(
+                        match.home,
+                        color = White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text("VS", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        match.away,
+                        color = White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text("Durum: ${match.status}", color = Muted, fontSize = 10.sp)
+                }
+            }
+        }
+
+        Text(
+            "Veri kapsamı API planına ve seçilen lige bağlıdır. Bu ekranda henüz oran, korner, kart veya tahmin üretilmez.",
+            color = Muted,
+            fontSize = 11.sp,
+            lineHeight = 16.sp
+        )
     }
 }
