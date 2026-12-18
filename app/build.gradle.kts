@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.matchintelligence.ai"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.matchintelligence.ai"
