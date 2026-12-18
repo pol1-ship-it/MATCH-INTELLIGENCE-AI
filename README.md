@@ -1,32 +1,38 @@
 # MATCH INTELLIGENCE AI
 
-Ücretsiz, açık kaynaklı, Türkçe futbol analiz ve istatistik platformu.
+Ücretsiz, Türkçe ve açık kaynaklı futbol analiz Android uygulaması.
 
-## Hedefler
+## Özellik hedefleri
 - Çok kaynaklı futbol verisi
-- Takım ve oyuncu istatistikleri
-- Son 50 maç form analizi (veri mevcutsa)
+- Ligler, fikstür ve takım geçmişi
+- Veri mevcutsa son 50 maç form analizi
 - Poisson ve Dixon-Coles gol modelleri
-- Elo güç derecelendirmesi
-- Bahis piyasaları için olasılık analizi
+- Elo takım derecelendirmesi
+- Desteklenen bahis piyasalarında olasılık analizi
 - Kupon fotoğrafı ve metin aktarımı
 - Kupon risk ve korelasyon analizi
 - Tahmin geçmişi ve Brier Score
-- Tamamen Türkçe Android arayüzü
-
-## İlkeler
-- Ücretli API zorunluluğu yoktur.
-- Veri bulunmuyorsa tahmin uydurulmaz.
-- Kaynak ve güncelleme zamanı gösterilir.
-- Otomatik bahis oynama özelliği yoktur.
-- Tahminler garanti veya kesin kazanç vaadi değildir.
+- Türkçe Android arayüzü
+- Otomatik bahis oynama yok
 
 ## Teknoloji
 - Kotlin
 - Jetpack Compose
-- Room / SQLite
-- Tesseract OCR
+- Material 3
+- Room / SQLite (sonraki aşama)
+- Tesseract4Android (OCR aşaması)
 - GitHub Actions
 
+## Veri ilkeleri
+- Ücretli API zorunluluğu yoktur.
+- Kaynak, zaman ve veri kapsamı gösterilir.
+- Eksik veri uydurulmaz.
+- Üçüncü taraf veri lisansları ayrıca geçerlidir.
+
+## Derleme
+GitHub Actions, main dalına gönderilen değişikliklerde
+debug APK üretir. APK, Actions çalışma kaydındaki
+Artifacts bölümünden indirilebilir.
+
 ## Lisans
-MIT. Harici veri kaynaklarının lisansları ayrıca geçerlidir.
+MIT. Harici veri kaynaklarının kendi lisansları geçerlidir.
